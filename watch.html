@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Xem phim - ThaiBunn Movies</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background-color: #050505; color: white; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; overflow-x: hidden; }
+        
+        /* Sidebar */
+        .sidebar { width: 100px; border-right: 1px solid #333; display: flex; flex-direction: column; align-items: center; padding: 20px 0; position: fixed; height: 100vh; background: #000; z-index: 100; }
+        .logo { color: #e50914; font-size: 40px; font-weight: bold; font-style: italic; margin-bottom: 30px; cursor: pointer; }
+        .nav-menu { display: flex; flex-direction: column; gap: 30px; flex: 1; }
+        .nav-item { color: #666; font-size: 28px; cursor: pointer; transition: color 0.15s, background-color 0.15s; padding: 15px; border-radius: 10px; }
+        .nav-item:hover, .nav-item.active { color: #e50914; background: rgba(229, 9, 20, 0.2); }
+        .nav-bottom { display: flex; flex-direction: column; gap: 30px; margin-top: auto; }
+
+        /* Main content */
+        .main { margin-left: 100px; flex: 1; position: relative; }
+
+        /* Player */
+        .player-container { width: 100%; height: 75vh; background: black; position: relative; }
+        .player-container iframe { width: 100%; height: 100%; border: none; }
+        
+        /* Player Info */
+        .player-info { padding: 40px 80px; }
+        .back-btn { display: inline-flex; align-items: center; gap: 15px; padding: 18px 35px; background: rgba(255,255,255,0.1); border: none; border-radius: 10px; color: white; cursor: pointer; margin-bottom: 25px; transition: background-color 0.15s; font-size: 20px; }
+        .back-btn:hover { background: #e50914; }
+        .movie-title { font-size: 36px; font-weight: bold; margin-bottom: 15px; }
+        .episode-title { font-size: 24px; color: #aaa; margin-bottom: 25px; }
+        .episode-nav { display: flex; gap: 15px; flex-wrap: wrap; }
+        .episode-nav-btn { padding: 18px 30px; background: rgba(255,255,255,0.1); border: none; border-radius: 10px; color: white; cursor: pointer; transition: background-color 0.15s; font-size: 20px; font-weight: bold; }
+        .episode-nav-btn:hover { background: #e50914; }
+        .episode-nav-btn.active { background: #e50914; }
+        
+        /* Loading & Error */
+        .loading { display: flex; justify-content: center; align-items: center; height: 100vh; }
+        .loading-spinner { width: 60px; height: 60px; border: 5px solid rgba(255,255,255,0.1); border-top-color: #e50914; border-radius: 50%; animation: spin 0.8s linear infinite; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .error-message { text-align: center; padding: 100px 50px; color: #aaa; font-size: 24px; }
+
+        /* Focus styles */
+        .focusable:focus, .focusable.focused { outline: 3px solid #e50914; }
+        
+       
+
+        @media (max-width: 900px) { 
+            .player-container { height: 50vh; } 
+            .player-info { padding: 30px; } 
+            .movie-title { font-size: 28px; }
+            .sidebar { width: 80px; }
+            .main { margin-left: 80px; }
+        }
+    </style>
+</head>
+<body>
+    <!-- Sidebar -->
+    <aside class="sidebar">
+        <div class="logo focusable" tabindex="0" onclick="goHome()">M</div>
+        <nav class="nav-menu">
+            <div class="nav-item focusable" tabindex="0" onclick="goHome()" title="Trang chủ"><i class="fas fa-home"></i></div>
+            <div class="nav-item focusable" tabindex="0" onclick="goHome()" title="Phim bộ"><i class="fas fa-tv"></i></div>
+            <div class="nav-item focusable" tabindex="0" onclick="goHome()" title="Phim lẻ"><i class="fas fa-film"></i></div>
+            <div class="nav-item focusable" tabindex="0" onclick="goHome()" title="Hoạt hình"><i class="fas fa-smile"></i></div>
+        </nav>
+        <div class="nav-bottom">
+            <div class="nav-item focusable" tabindex="0" onclick="goToSearch()" title="Tìm kiếm"><i class="fas fa-search"></i></div>
+        </div>
+    </aside>
+
+    <!-- Main Content -->
+    <main class="main">
+        <div class="loading" id="loading">
+            <div class="loading-spinner"></div>
+        </div>
+
+        <div class="error-message" id="error" style="display:none;">
+            <h2>Không tìm thấy phim</h2>
+        </div>
+
+        <div id="player-content" style="display:none;">
+            <div class="player-container">
+                <iframe id="player-iframe" src="" allowfullscreen></iframe>
+            </div>
+            <div class="player-info">
+                <button class="back-btn focusable" tabindex="0" onclick="goBack()"><i class="fas fa-arrow-left"></i> Quay lại</button>
+                <h1 class="movie-title" id="movie-title"></h1>
+                <p class="episode-title" id="episode-title"></p>
+                <div class="episode-nav" id="episode-nav"></div>
+            </div>
+        </div>
+    </main>
+
+ 
+
+    <script>
+        const API_BASE = 'https://phimapi.com';
+        let currentMovie = null;
+        let currentEpisodes = null;
+        let currentServer = 0;
+        let currentEpisodeIndex = 0;
+        let focusableElements = [];
+        let currentFocusIndex = 0;
+
+        document.addEventListener('DOMContentLoaded', init);
+
+        function init() {
+            initRemoteNavigation();
+            
+            const urlParams = new URLSearchParams(window.location.search);
+            const slug = urlParams.get('slug');
+            const episode = urlParams.get('episode') || 0;
+            const server = urlParams.get('server') || 0;
+            
+            currentEpisodeIndex = parseInt(episode);
+            currentServer = parseInt(server);
+            
+            if (slug) {
+                loadMovieAndPlay(slug, currentEpisodeIndex, currentServer);
+            } else {
+                showError();
+            }
+        }
+
+        // Remote Navigation - Đã sửa lỗi arrow keys
+        function initRemoteNavigation() {
+            updateFocusableElements();
+            
+            document.addEventListener('keydown', function(e) {
+                switch(e.key) {
+                    case 'ArrowUp':
+                        e.preventDefault();
+                        moveFocusSpatial('up');
+                        break;
+                    case 'ArrowDown':
+                        e.preventDefault();
+                        moveFocusSpatial('down');
+                        break;
+                    case 'ArrowLeft':
+                        e.preventDefault();
+                        moveFocusSpatial('left');
+                        break;
+                    case 'ArrowRight':
+                        e.preventDefault();
+                        moveFocusSpatial('right');
+                        break;
+                    case 'Enter':
+                    case 'OK':
+                        e.preventDefault();
+                        selectCurrent();
+                        break;
+                    case 'Backspace':
+                    case 'Escape':
+                        e.preventDefault();
+                        goBack();
+                        break;
+                    case 'Home':
+                    case '0':
+                        e.preventDefault();
+                        goHome();
+                        break;
+                }
+            });
+        }
+
+        function updateFocusableElements() {
+            focusableElements = Array.from(document.querySelectorAll('.focusable'));
+        }
+
+        // Thuật toán Spatial Navigation - Tìm phần tử gần nhất theo hướng đúng
+        function moveFocusSpatial(direction) {
+            if (focusableElements.length === 0) return;
+            
+            const current = document.activeElement || focusableElements[currentFocusIndex];
+            const currentIndex = focusableElements.indexOf(current);
+            
+            // Xóa focus cũ
+            if (current) current.classList.remove('focused');
+            
+            const rect = current.getBoundingClientRect();
+            const center = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+            
+            let bestCandidate = null;
+            let minDistance = Infinity;
+            
+            for (const el of focusableElements) {
+                if (el === current || el.offsetParent === null) continue;
+                
+                const r = el.getBoundingClientRect();
+                const c = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+                
+                const dx = c.x - center.x;
+                const dy = c.y - center.y;
+                
+                let isValid = false;
+                // ArrowUp: đi lên trên (dy < 0)
+                if (direction === 'up' && dy < -10 && Math.abs(dx) < Math.abs(dy) * 2) isValid = true;
+                // ArrowDown: đi xuống dưới (dy > 0)
+                if (direction === 'down' && dy > 10 && Math.abs(dx) < Math.abs(dy) * 2) isValid = true;
+                // ArrowLeft: đi sang trái (dx < 0)
+                if (direction === 'left' && dx < -10 && Math.abs(dy) < Math.abs(dx) * 0.5) isValid = true;
+                // ArrowRight: đi sang phải (dx > 0)
+                if (direction === 'right' && dx > 10 && Math.abs(dy) < Math.abs(dx) * 0.5) isValid = true;
+                
+                if (isValid) {
+                    const dist = (dx * dx) + (dy * dy);
+                    if (dist < minDistance) {
+                        minDistance = dist;
+                        bestCandidate = el;
+                    }
+                }
+            }
+            
+            // Nếu không tìm được theo spatial thì dùng linear fallback
+            if (!bestCandidate) {
+                let newIndex = currentIndex;
+                if (direction === 'up' || direction === 'left') {
+                    newIndex = currentIndex > 0 ? currentIndex - 1 : focusableElements.length - 1;
+                } else {
+                    newIndex = currentIndex < focusableElements.length - 1 ? currentIndex + 1 : 0;
+                }
+                bestCandidate = focusableElements[newIndex];
+            }
+            
+            // Focus vào phần tử mới
+            if (bestCandidate) {
+                bestCandidate.focus();
+                bestCandidate.classList.add('focused');
+                currentFocusIndex = focusableElements.indexOf(bestCandidate);
+                
+                // Cuộn thông minh
+                const r = bestCandidate.getBoundingClientRect();
+                const viewHeight = window.innerHeight;
+                if (r.top < 150 || r.bottom > viewHeight - 50) {
+                    bestCandidate.scrollIntoView({ block: 'center' });
+                }
+            }
+        }
+
+        function selectCurrent() {
+            if (focusableElements[currentFocusIndex]) {
+                focusableElements[currentFocusIndex].click();
+            }
+        }
+
+        async function loadMovieAndPlay(slug, episodeIndex, serverIndex) {
+            try {
+                console.log('[WATCH] Loading:', slug);
+                
+                const response = await fetch(`${API_BASE}/phim/${slug}`);
+                const data = await response.json();
+                
+                if (data.status && data.movie) {
+                    currentMovie = data.movie;
+                    // API trả về episodes ở root level (data.episodes)
+                    currentEpisodes = data.episodes || null;
+                    
+                    console.log('[WATCH] Movie name:', currentMovie.name);
+                    console.log('[WATCH] Episodes:', currentEpisodes);
+                    
+                    renderPlayer(currentMovie, episodeIndex, serverIndex);
+                } else {
+                    showError();
+                }
+            } catch (error) {
+                console.error('[WATCH] Error:', error);
+                showError();
+            }
+        }
+
+        function renderPlayer(movie, episodeIndex, serverIndex) {
+            document.title = `${movie.name} - Xem phim - ThaiBunn Movies`;
+            
+            document.getElementById('movie-title').textContent = movie.name;
+            
+            // Sử dụng currentEpisodes từ API response (root level)
+            console.log('[WATCH_RENDER] currentEpisodes:', currentEpisodes);
+            
+            if (currentEpisodes && currentEpisodes.length > 0) {
+                if (serverIndex >= currentEpisodes.length) serverIndex = 0;
+                
+                const server = currentEpisodes[serverIndex];
+                const episodeList = server.server_data;
+                
+                console.log('[WATCH_RENDER] server:', server);
+                console.log('[WATCH_RENDER] episodeList:', episodeList);
+                
+                if (episodeList && episodeList.length > 0) {
+                    if (episodeIndex >= episodeList.length) episodeIndex = 0;
+                    currentEpisodeIndex = episodeIndex;
+                    currentServer = serverIndex;
+                    
+                    const currentEp = episodeList[episodeIndex];
+                    document.getElementById('episode-title').textContent = `Tập: ${currentEp.name}`;
+                    
+                    const embedUrl = `https://player.phimapi.com/player/?url=${encodeURIComponent(currentEp.link_m3u8)}`;
+                    document.getElementById('player-iframe').src = embedUrl;
+                    
+                    renderEpisodeNav(episodeList, episodeIndex, serverIndex);
+                }
+            } else {
+                console.log('[WATCH_RENDER] No episodes - showing single movie');
+                document.getElementById('episode-title').textContent = 'Phim lẻ';
+                
+                if (movie.link_m3u8) {
+                    const embedUrl = `https://player.phimapi.com/player/?url=${encodeURIComponent(movie.link_m3u8)}`;
+                    document.getElementById('player-iframe').src = embedUrl;
+                }
+            }
+            
+            document.getElementById('loading').style.display = 'none';
+            document.getElementById('player-content').style.display = 'block';
+            updateFocusableElements();
+        }
+
+        function renderEpisodeNav(episodes, currentIndex, serverIndex) {
+            const nav = document.getElementById('episode-nav');
+            nav.innerHTML = episodes.map((ep, index) => `
+                <button class="episode-nav-btn focusable ${index === currentIndex ? 'active' : ''}" tabindex="0"
+                        onclick="playEpisode(${index})">
+                    ${ep.name}
+                </button>
+            `).join('');
+            updateFocusableElements();
+        }
+
+        function playEpisode(episodeIndex) {
+            const urlParams = new URLSearchParams(window.location.search);
+            const slug = urlParams.get('slug');
+            
+            window.location.href = `watch.html?slug=${slug}&episode=${episodeIndex}&server=${currentServer}`;
+        }
+
+        function goBack() {
+            const slug = new URLSearchParams(window.location.search).get('slug');
+            if (slug) {
+                window.location.href = `detail.html?slug=${slug}`;
+            } else {
+                goHome();
+            }
+        }
+
+        function showError() {
+            document.getElementById('loading').style.display = 'none';
+            document.getElementById('error').style.display = 'block';
+        }
+
+        function goHome() { window.location.href = 'index.html'; }
+        function goToSearch() { window.location.href = 'search.html'; }
+    </script>
+</body>
+</html>

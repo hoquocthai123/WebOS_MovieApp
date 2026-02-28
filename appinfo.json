@@ -1,0 +1,11 @@
+{
+    "id": "com.thaibunn.movie",
+    "version": "1.0.0",
+    "vendor": "ThaiBunn",
+    "type": "web",
+    "main": "index.html",
+    "title": "ThaiBunn Movies",
+    "icon": "icon.png",
+    "allowInternet": true,
+    "uiRevision": 2
+}
